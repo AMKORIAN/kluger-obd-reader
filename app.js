@@ -119,9 +119,7 @@ async function connectAdapter() {
       const chars = await service.getCharacteristics();
       const writers = chars.filter(c => c.properties.write || c.properties.writeWithoutResponse);
       const readers = chars.filter(c => c.properties.notify || c.properties.indicate);
-      for (const w of writers) for (const r of readers) {
-        if (w.uuid !== r.uuid) candidates.push({ service, w, r });
-      }
+      for (const w of writers) for (const r of readers) candidates.push({ service, w, r });
     }
     if (!candidates.length) throw new Error("No BLE serial read/write characteristics were found.");
     const preferred = candidates.find(c =>
