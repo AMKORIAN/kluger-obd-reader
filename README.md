@@ -6,12 +6,13 @@ A GitHub Pages web app for an iPhone and a Vgate iCar Pro 2S BLE OBD-II adapter.
 
 - Every Mode 01 PID the engine ECU advertises as supported, including raw responses for PIDs this app does not yet decode.
 - Stored, pending, and permanent OBD-II trouble codes.
+- Clear standard engine/emissions codes with a stationary-speed check and confirmation. This erases freeze-frame data and resets readiness monitors; permanent codes may remain until the ECU confirms the fault is fixed.
 - VIN and other Mode 09 vehicle information when the ECU provides it.
 - Readiness status and raw Mode 06 monitor responses.
 
 This is not a Toyota all-system scanner. Standard OBD-II normally exposes emissions-related powertrain information. ABS, SRS/airbag, body, transmission-specific and other Toyota modules need verified Toyota ECU definitions and may need a different interface. No Toyota-specific definitions are included.
 
-The app is read-only: it does not erase DTCs, alter ECU configuration, or trigger actuators. The original DDT4All desktop project is not included in this app.
+The app does not alter ECU configuration or trigger actuators. The original DDT4All desktop project is not included in this app.
 
 ## Publish on GitHub Pages
 
