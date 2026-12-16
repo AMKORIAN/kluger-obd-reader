@@ -1,4 +1,4 @@
-/* Kluger OBD Reader: local-only, read-only standard OBD-II client. */
+/* Kluger OBD Reader: local-only standard OBD-II diagnostics client. */
 "use strict";
 
 const BLE_SERVICES = [
@@ -27,7 +27,10 @@ let tx = null;
 let rx = null;
 let rxBytes = "";
 let pending = null;
-let scanBusy = false;
+let actionBusy = false;
+let connectionBusy = false;
+let adapterReady = false;
+let commandQueue = Promise.resolve();
 const results = new Map();
 
 const PID_NAMES = {
@@ -62,12 +65,15 @@ function setStatus(title, hint, connected) {
   els.status.textContent = title;
   els.hint.textContent = hint;
   els.dot.className = "dot" + (connected ? " good" : "");
-  els.connect.textContent = connected ? "Disconnect" : "Connect to OBD adapter";
-  els.scan.disabled = !connected || scanBusy;
-  document.getElementById("readCodesButton").disabled = !connected || scanBusy;
-  els.clearCodes.disabled = !connected || scanBusy;
-  document.getElementById("readVehicleButton").disabled = !connected || scanBusy;
-  document.getElementById("readTestsButton").disabled = !connected || scanBusy;
+  const physicalConnection = !!(device && device.gatt && device.gatt.connected);
+  const ready = physicalConnection && !!tx && !!rx && adapterReady;
+  els.connect.textContent = physicalConnection ? "Disconnect" : "Connect to OBD adapter";
+  els.connect.disabled = connectionBusy;
+  els.scan.disabled = !ready || actionBusy;
+  document.getElementById("readCodesButton").disabled = !ready || actionBusy;
+  els.clearCodes.disabled = !ready || actionBusy;
+  document.getElementById("readVehicleButton").disabled = !ready || actionBusy;
+  document.getElementById("readTestsButton").disabled = !ready || actionBusy;
 }
 
 function showMessage(target, message) {
@@ -95,16 +101,22 @@ function appendChunk(data) {
   if (!rxBytes.includes(">")) return;
   const finished = rxBytes;
   rxBytes = "";
-  if (pending) {
-    const done = pending;
+  const transaction = pending;
+  if (transaction) {
     pending = null;
-    done(finished);
+    clearTimeout(transaction.timer);
+    transaction.resolve(finished);
   }
 }
 
 async function connectAdapter() {
+  if (connectionBusy) return;
+  connectionBusy = true;
+  adapterReady = false;
   if (!("bluetooth" in navigator)) {
     setStatus("Bluetooth browser needed", "Open this page in Bluefy on iPhone, then try again.", false);
+    connectionBusy = false;
+    setStatus(els.status.textContent, els.hint.textContent, false);
     return;
   }
   try {
@@ -141,37 +153,75 @@ async function connectAdapter() {
   } catch (error) {
     disconnectAdapter();
     setStatus("Could not connect", error.message || "Try again with the ignition on.", false);
+  } finally {
+    connectionBusy = false;
+    setStatus(els.status.textContent, els.hint.textContent, !!(device && device.gatt && device.gatt.connected));
   }
 }
 
 function onDisconnected() {
-  tx = null; rx = null; device = null; pending = null;
+  adapterReady = false;
+  tx = null;
+  rx = null;
+  device = null;
+  rxBytes = "";
+  const transaction = pending;
+  pending = null;
+  if (transaction) {
+    clearTimeout(transaction.timer);
+    transaction.reject(new Error("Bluetooth connection lost."));
+  }
   setStatus("Disconnected", "Reconnect when the ignition is on.", false);
 }
 
 function disconnectAdapter() {
   const oldDevice = device;
-  tx = null; rx = null; device = null; pending = null;
+  adapterReady = false;
+  tx = null;
+  rx = null;
+  device = null;
+  rxBytes = "";
+  const transaction = pending;
+  pending = null;
+  if (transaction) {
+    clearTimeout(transaction.timer);
+    transaction.reject(new Error("Bluetooth connection closed."));
+  }
   if (oldDevice && oldDevice.gatt && oldDevice.gatt.connected) oldDevice.gatt.disconnect();
   setStatus("Disconnected", "Reconnect when the ignition is on.", false);
 }
 
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
-async function command(text, timeoutMs) {
+function command(text, timeoutMs) {
+  const result = commandQueue.then(() => commandNow(text, timeoutMs), () => commandNow(text, timeoutMs));
+  commandQueue = result.catch(() => undefined);
+  return result;
+}
+
+async function commandNow(text, timeoutMs) {
   if (!tx || !rx) throw new Error("Adapter is disconnected.");
   if (pending) throw new Error("The adapter is still answering the previous request.");
   rxBytes = "";
-  let timeoutId;
-  const response = new Promise(resolve => {
-    pending = resolve;
-    timeoutId = setTimeout(() => {
-      if (pending === resolve) {
+  let transaction;
+  const response = new Promise((resolve, reject) => {
+    transaction = { resolve, reject, timer: null };
+    transaction.timer = setTimeout(() => {
+      if (pending === transaction) {
         pending = null;
-        resolve(rxBytes);
+        const partial = rxBytes;
         rxBytes = "";
+        adapterReady = false;
+        tx = null;
+        rx = null;
+        const oldDevice = device;
+        device = null;
+        setStatus("Adapter timed out", "The OBD adapter did not finish its response. Reconnect before trying again.", false);
+        if (oldDevice && oldDevice.gatt && oldDevice.gatt.connected) oldDevice.gatt.disconnect();
+        reject(new Error("Adapter response timed out" + (partial ? " before its prompt" : " with no response")));
       }
     }, timeoutMs || 2200);
+    pending = transaction;
   });
   try {
     const bytes = new TextEncoder().encode(text + "\r");
@@ -180,10 +230,13 @@ async function command(text, timeoutMs) {
     } else {
       await tx.writeValue(bytes);
     }
-    return (await response).replace(/[>]/g, "").trim();
-  } finally {
-    clearTimeout(timeoutId);
+  } catch (error) {
+    if (pending === transaction) pending = null;
+    clearTimeout(transaction.timer);
+    rxBytes = "";
+    throw new Error("Could not write OBD command: " + error.message);
   }
+  return (await response).replace(/[>]/g, "").trim();
 }
 
 async function initializeElm() {
@@ -193,19 +246,22 @@ async function initializeElm() {
       await command(setup, 1600);
       await delay(120);
     }
+    adapterReady = true;
     setStatus("Connected to " + (device.name || "Vgate adapter"), "Ready to read standard OBD-II data.", true);
   } catch (error) {
+    adapterReady = false;
     setStatus("Adapter connected", "ELM setup did not finish: " + error.message, true);
   }
 }
 
 function responseData(response, mode, pid) {
-  const compact = response.toUpperCase().replace(/[^0-9A-F]/g, "");
   const marker = mode + (pid == null ? "" : pid.toString(16).padStart(2, "0").toUpperCase());
-  const index = compact.indexOf(marker);
-  if (index < 0) return null;
-  const bytes = compact.slice(index + marker.length).match(/[0-9A-F]{2}/g);
-  return bytes ? bytes.map(v => parseInt(v, 16)) : null;
+  const lines = response.toUpperCase().split(/[\r\n]+/).map(line => line.trim()).filter(Boolean);
+  const frames = lines.filter(line => /^[0-9A-F]+$/.test(line) && line.startsWith(marker));
+  if (!frames.length) return null;
+  const payload = frames.map(line => line.slice(marker.length)).join("");
+  if (payload.length % 2) return null;
+  return payload.match(/[0-9A-F]{2}/g)?.map(v => parseInt(v, 16)) || [];
 }
 
 function supportedPids(data) {
@@ -236,15 +292,15 @@ async function readSupportedPidList() {
     const r = await command("01" + base.toString(16).padStart(2, "0"), 2500);
     const data = responseData(r, "41", base);
     const group = supportedPids(data);
-    for (const p of group) all.add(base + p);
+    for (const p of group) if (p !== 0x20) all.add(base + p);
     if (!group.includes(0x20)) break;
   }
   return [...all].filter(p => p > 0 && p < 0xe1).sort((a, b) => a - b);
 }
 
 async function scanLiveData() {
-  if (scanBusy) return;
-  scanBusy = true;
+  if (actionBusy || !adapterReady) return;
+  actionBusy = true;
   results.clear();
   els.live.className = "grid empty-state";
   els.live.textContent = "Discovering supported readings…";
@@ -271,7 +327,7 @@ async function scanLiveData() {
     els.summary.textContent = error.message;
     setStatus("Scan stopped", error.message, true);
   } finally {
-    scanBusy = false;
+    actionBusy = false;
     setStatus(els.status.textContent, els.hint.textContent, !!tx);
   }
 }
@@ -314,8 +370,8 @@ function extractDtcPairs(response, mode) {
   return codes;
 }
 
-async function readCodes() {
-  if (!tx) return;
+async function readCodesNow() {
+  if (!tx || !adapterReady) return;
   showMessage(els.codes, "Reading codes…");
   try {
     const groups = [["Stored", "03", "43"], ["Pending", "07", "47"], ["Permanent", "0A", "4A"]];
@@ -324,16 +380,29 @@ async function readCodes() {
       const raw = await command(request, 3000);
       const codes = extractDtcPairs(raw, responseMode);
       if (codes.length) for (const code of codes) rows.push([label + " · " + code, ""]);
-      else rows.push([label, "No codes reported"]);
+      else if (raw.toUpperCase().includes("NO DATA") || responseData(raw, responseMode, null)) rows.push([label, "No codes reported"]);
+      else rows.push([label, "No valid ECU response"]);
     }
     appendText(els.codes, rows);
-  } catch (error) { showMessage(els.codes, error.message); }
+  } catch (error) { showMessage(els.codes, error.message); throw error; }
+}
+
+async function readCodes() {
+  if (actionBusy || !adapterReady) return;
+  actionBusy = true;
+  setStatus("Reading fault codes…", "Requesting standard emissions codes from the engine ECU.", true);
+  try { await readCodesNow(); }
+  catch (error) { showMessage(els.codes, error.message); }
+  finally {
+    actionBusy = false;
+    setStatus(els.status.textContent, els.hint.textContent, !!tx);
+  }
 }
 
 async function clearCodes() {
-  if (!tx || scanBusy) return;
-  scanBusy = true;
-  setStatus("Checking vehicle speed…", "The clear request is only available at 0 km/h.", true);
+  if (!tx || !adapterReady || actionBusy) return;
+  actionBusy = true;
+  setStatus("Checking vehicle state…", "Clear is blocked unless speed and engine RPM both report zero.", true);
   try {
     const stationaryCheck = await command("010D", 2500);
     const speedData = responseData(stationaryCheck, "41", 0x0d);
@@ -347,11 +416,24 @@ async function clearCodes() {
       setStatus("Vehicle moving", "No clear command was sent.", true);
       return;
     }
+    const rpmCheck = await command("010C", 2500);
+    const rpmData = responseData(rpmCheck, "41", 0x0c);
+    if (!rpmData || rpmData.length < 2) {
+      showMessage(els.codes, "Could not confirm the engine is off. No clear command was sent.");
+      setStatus("Clear unavailable", "Could not confirm 0 rpm from the ECU.", true);
+      return;
+    }
+    const rpm = (rpmData[0] * 256 + rpmData[1]) / 4;
+    if (rpm !== 0) {
+      showMessage(els.codes, "Engine speed is " + rpm + " rpm. Turn the engine off before clearing codes. No clear command was sent.");
+      setStatus("Engine running", "No clear command was sent.", true);
+      return;
+    }
     const confirmed = window.confirm(
       "Clear standard engine/emissions codes now?\n\n" +
       "This erases stored and pending codes, freeze-frame data and emissions monitor results. " +
       "Readiness monitors will return to Not Ready. Permanent codes can remain until the ECU confirms the fault is fixed.\n\n" +
-      "Only continue while parked, with the ignition on."
+      "Only continue while parked, with the ignition on and engine off."
     );
     if (!confirmed || !tx) {
       showMessage(els.codes, "Clear cancelled. No clear command was sent.");
@@ -364,7 +446,7 @@ async function clearCodes() {
     if (responseData(reply, "44", null)) {
       showMessage(els.codes, "Clear request acknowledged. Reading codes again…");
       setStatus("Clear acknowledged", "Readiness monitors have reset; permanent codes may remain.", true);
-      await readCodes();
+      await readCodesNow();
     } else {
       showMessage(els.codes, "The ECU did not confirm the clear request. Response: " + (reply || "no response"));
       setStatus("No clear acknowledgement", "Check the adapter connection and read codes again.", true);
@@ -373,7 +455,7 @@ async function clearCodes() {
     showMessage(els.codes, "Clear request failed: " + error.message);
     setStatus("Clear failed", error.message, true);
   } finally {
-    scanBusy = false;
+    actionBusy = false;
     setStatus(els.status.textContent, els.hint.textContent, !!tx);
   }
 }
@@ -383,7 +465,8 @@ function decodeAsciiHex(bytes) {
 }
 
 async function readVehicle() {
-  if (!tx) return;
+  if (!tx || !adapterReady || actionBusy) return;
+  actionBusy = true;
   showMessage(els.vehicle, "Reading vehicle information…");
   try {
     const rows = [];
@@ -397,10 +480,12 @@ async function readVehicle() {
     }
     appendText(els.vehicle, rows);
   } catch (error) { showMessage(els.vehicle, error.message); }
+  finally { actionBusy = false; setStatus(els.status.textContent, els.hint.textContent, !!tx); }
 }
 
 async function readTests() {
-  if (!tx) return;
+  if (!tx || !adapterReady || actionBusy) return;
+  actionBusy = true;
   showMessage(els.monitors, "Reading readiness and monitor data…");
   try {
     const rows = [];
@@ -412,6 +497,7 @@ async function readTests() {
     }
     appendText(els.monitors, rows);
   } catch (error) { showMessage(els.monitors, error.message); }
+  finally { actionBusy = false; setStatus(els.status.textContent, els.hint.textContent, !!tx); }
 }
 
 document.getElementById("connectButton").addEventListener("click", () => {
