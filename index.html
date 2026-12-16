@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101a20">
+  <meta name="description" content="Local, read-only OBD-II reader for iPhone and BLE ELM327 adapters.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <title>Kluger OBD Reader</title>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">AUSTRALIA · 2006 KLUGER · 3.3L V6</div>
+    <h1>OBD Reader</h1>
+    <p class="sub">Read-only vehicle diagnostics</p>
+  </header>
+  <main>
+    <section class="connection card">
+      <div class="status-row"><span id="statusDot" class="dot"></span><span id="connectionStatus">Not connected</span></div>
+      <p id="connectionHint">Plug in your Vgate iCar Pro 2S and switch the ignition on.</p>
+      <button id="connectButton" class="primary">Connect to OBD adapter</button>
+    </section>
+    <nav aria-label="Diagnostic pages">
+      <button class="tab active" data-panel="livePanel">Live data</button>
+      <button class="tab" data-panel="codesPanel">Fault codes</button>
+      <button class="tab" data-panel="vehiclePanel">Vehicle</button>
+      <button class="tab" data-panel="monitorsPanel">Tests</button>
+    </nav>
+    <section id="livePanel" class="panel">
+      <div class="section-head"><div><h2>Supported live data</h2><p id="liveSummary">Connect, then scan the engine ECU for standard OBD-II readings.</p></div><button id="scanButton" class="secondary" disabled>Scan</button></div>
+      <div id="liveGrid" class="grid empty-state">No readings yet.</div>
+    </section>
+    <section id="codesPanel" class="panel hidden">
+      <div class="section-head"><div><h2>Engine fault codes</h2><p>Stored, pending and permanent emissions codes.</p></div><button id="readCodesButton" class="secondary" disabled>Read codes</button></div>
+      <div id="codesList" class="list empty-state">No scan yet.</div>
+    </section>
+    <section id="vehiclePanel" class="panel hidden">
+      <div class="section-head"><div><h2>Vehicle information</h2><p>Information provided by the engine ECU.</p></div><button id="readVehicleButton" class="secondary" disabled>Read</button></div>
+      <div id="vehicleInfo" class="list empty-state">No information yet.</div>
+    </section>
+    <section id="monitorsPanel" class="panel hidden">
+      <div class="section-head"><div><h2>On-board test results</h2><p>Readiness status and Mode 06 monitor responses.</p></div><button id="readTestsButton" class="secondary" disabled>Read tests</button></div>
+      <div id="monitorInfo" class="list empty-state">No test results yet.</div>
+    </section>
+    <section class="scope card">
+      <h2>Coverage</h2>
+      <p>This first version reads standard OBD-II data from the engine/emissions system. Toyota-only systems such as ABS, airbags, body electronics and transmission-specific tests need verified Toyota ECU definitions and may require different diagnostic hardware.</p>
+      <p>Read-only: it does not clear codes, change ECU settings, or run actuator tests.</p>
+    </section>
+    <details class="card help">
+      <summary>iPhone setup and connection help</summary>
+      <ol>
+        <li>Open this GitHub Pages site in the Bluefy Web BLE Browser on your iPhone. Regular Safari does not provide the Bluetooth feature this page uses.</li>
+        <li>Plug the Vgate adapter into the Kluger’s OBD socket and switch the ignition on.</li>
+        <li>Tap Connect and choose IOS-Vlink (or the advertised Vgate device).</li>
+        <li>Keep this page open while it reads data. The adapter is not paired in iPhone Settings.</li>
+      </ol>
+    </details>
+  </main>
+  <footer>Runs in your browser. Diagnostic responses stay on this device.</footer>
+  <script src="./app.js"></script>
+</body>
+</html>
+
