@@ -256,7 +256,7 @@ async function initializeElm() {
 
 function responseData(response, mode, pid) {
   const marker = mode + (pid == null ? "" : pid.toString(16).padStart(2, "0").toUpperCase());
-  const lines = response.toUpperCase().split(/[\r\n]+/).map(line => line.trim()).filter(Boolean);
+  const lines = response.toUpperCase().split(/[\r\n]+/).map(line => line.replace(/[ \t]/g, "").trim()).filter(Boolean);
   const frames = lines.filter(line => /^[0-9A-F]+$/.test(line) && line.startsWith(marker));
   if (!frames.length) return null;
   const payload = frames.map(line => line.slice(marker.length)).join("");
