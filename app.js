@@ -14,6 +14,7 @@ const els = {
   hint: document.getElementById("connectionHint"),
   connect: document.getElementById("connectButton"),
   scan: document.getElementById("scanButton"),
+  clearCodes: document.getElementById("clearCodesButton"),
   live: document.getElementById("liveGrid"),
   summary: document.getElementById("liveSummary"),
   codes: document.getElementById("codesList"),
@@ -64,6 +65,7 @@ function setStatus(title, hint, connected) {
   els.connect.textContent = connected ? "Disconnect" : "Connect to OBD adapter";
   els.scan.disabled = !connected || scanBusy;
   document.getElementById("readCodesButton").disabled = !connected || scanBusy;
+  els.clearCodes.disabled = !connected || scanBusy;
   document.getElementById("readVehicleButton").disabled = !connected || scanBusy;
   document.getElementById("readTestsButton").disabled = !connected || scanBusy;
 }
@@ -328,6 +330,54 @@ async function readCodes() {
   } catch (error) { showMessage(els.codes, error.message); }
 }
 
+async function clearCodes() {
+  if (!tx || scanBusy) return;
+  scanBusy = true;
+  setStatus("Checking vehicle speed…", "The clear request is only available at 0 km/h.", true);
+  try {
+    const stationaryCheck = await command("010D", 2500);
+    const speedData = responseData(stationaryCheck, "41", 0x0d);
+    if (!speedData || !speedData.length) {
+      showMessage(els.codes, "Could not confirm the vehicle is stationary. No clear command was sent.");
+      setStatus("Clear unavailable", "Could not confirm 0 km/h from the ECU.", true);
+      return;
+    }
+    if (speedData[0] !== 0) {
+      showMessage(els.codes, "Vehicle speed is " + speedData[0] + " km/h. Stop and park before clearing codes. No clear command was sent.");
+      setStatus("Vehicle moving", "No clear command was sent.", true);
+      return;
+    }
+    const confirmed = window.confirm(
+      "Clear standard engine/emissions codes now?\n\n" +
+      "This erases stored and pending codes, freeze-frame data and emissions monitor results. " +
+      "Readiness monitors will return to Not Ready. Permanent codes can remain until the ECU confirms the fault is fixed.\n\n" +
+      "Only continue while parked, with the ignition on."
+    );
+    if (!confirmed || !tx) {
+      showMessage(els.codes, "Clear cancelled. No clear command was sent.");
+      setStatus("Clear cancelled", "No clear command was sent.", true);
+      return;
+    }
+    setStatus("Clearing emissions data…", "Sending the standard OBD-II clear request.", true);
+    showMessage(els.codes, "Clearing standard emissions codes…");
+    const reply = await command("04", 3500);
+    if (responseData(reply, "44", null)) {
+      showMessage(els.codes, "Clear request acknowledged. Reading codes again…");
+      setStatus("Clear acknowledged", "Readiness monitors have reset; permanent codes may remain.", true);
+      await readCodes();
+    } else {
+      showMessage(els.codes, "The ECU did not confirm the clear request. Response: " + (reply || "no response"));
+      setStatus("No clear acknowledgement", "Check the adapter connection and read codes again.", true);
+    }
+  } catch (error) {
+    showMessage(els.codes, "Clear request failed: " + error.message);
+    setStatus("Clear failed", error.message, true);
+  } finally {
+    scanBusy = false;
+    setStatus(els.status.textContent, els.hint.textContent, !!tx);
+  }
+}
+
 function decodeAsciiHex(bytes) {
   return bytes.map(b => (b >= 32 && b <= 126) ? String.fromCharCode(b) : "").join("").trim();
 }
@@ -370,6 +420,7 @@ document.getElementById("connectButton").addEventListener("click", () => {
 });
 document.getElementById("scanButton").addEventListener("click", scanLiveData);
 document.getElementById("readCodesButton").addEventListener("click", readCodes);
+document.getElementById("clearCodesButton").addEventListener("click", clearCodes);
 document.getElementById("readVehicleButton").addEventListener("click", readVehicle);
 document.getElementById("readTestsButton").addEventListener("click", readTests);
 
