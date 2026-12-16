@@ -1,0 +1,10 @@
+{
+  "name": "Kluger OBD Reader",
+  "short_name": "Kluger OBD",
+  "description": "Read standard OBD-II diagnostics on an iPhone using a BLE adapter.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#101a20",
+  "theme_color": "#101a20"
+}
+
