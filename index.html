@@ -32,8 +32,9 @@
       <div id="liveGrid" class="grid empty-state">No readings yet.</div>
     </section>
     <section id="codesPanel" class="panel hidden">
-      <div class="section-head"><div><h2>Engine fault codes</h2><p>Stored, pending and permanent emissions codes.</p></div><button id="readCodesButton" class="secondary" disabled>Read codes</button></div>
+      <div class="section-head"><div><h2>Engine fault codes</h2><p>Stored, pending and permanent emissions codes.</p></div><div class="button-row"><button id="readCodesButton" class="secondary" disabled>Read codes</button><button id="clearCodesButton" class="danger" disabled>Clear codes</button></div></div>
       <div id="codesList" class="list empty-state">No scan yet.</div>
+      <p class="clear-note">Clearing erases standard emissions codes, freeze-frame data and resets readiness monitors. Permanent codes may remain until the ECU confirms the fault is fixed.</p>
     </section>
     <section id="vehiclePanel" class="panel hidden">
       <div class="section-head"><div><h2>Vehicle information</h2><p>Information provided by the engine ECU.</p></div><button id="readVehicleButton" class="secondary" disabled>Read</button></div>
@@ -46,7 +47,7 @@
     <section class="scope card">
       <h2>Coverage</h2>
       <p>This first version reads standard OBD-II data from the engine/emissions system. Toyota-only systems such as ABS, airbags, body electronics and transmission-specific tests need verified Toyota ECU definitions and may require different diagnostic hardware.</p>
-      <p>Read-only: it does not clear codes, change ECU settings, or run actuator tests.</p>
+      <p>It does not change ECU settings or run actuator tests. Standard engine/emissions codes can be cleared from the Fault codes tab.</p>
     </section>
     <details class="card help">
       <summary>iPhone setup and connection help</summary>
