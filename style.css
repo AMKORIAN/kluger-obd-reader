@@ -16,6 +16,9 @@ button { font:inherit; cursor:pointer; color:var(--text); border:0; border-radiu
 button:disabled { opacity:.44; cursor:not-allowed; }
 .primary { width:100%; color:#20160e; background:var(--accent); }
 .secondary { background:var(--panel-2); border:1px solid var(--line); white-space:nowrap; }
+.button-row { display:flex; flex-wrap:wrap; gap:7px; justify-content:flex-end; }
+.danger { background:#512b2c; border:1px solid #8e4b4d; white-space:nowrap; }
+.clear-note { color:var(--muted); font-size:13px; margin:10px 2px 0; }
 nav { display:flex; gap:7px; overflow-x:auto; padding-bottom:14px; }
 .tab { background:transparent; color:var(--muted); border:1px solid transparent; padding:8px 12px; }
 .tab.active { color:var(--text); background:var(--panel); border-color:var(--line); }
